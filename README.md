@@ -7,7 +7,7 @@ This branch rebuilds Converse around a shared **TypeScript voice core**:
 - **Claude adapter**: runs a localhost HTTP daemon
 - **Pi adapter**: runs the same service in-process inside the extension
 - **Linux audio tools**: microphone capture via `parecord`, playback via `paplay` by default
-- **Independent STT/TTS backends**: mix local whisper.cpp, Moonshine, Speaches, Kokoro, Piper, or Pocket TTS with hosted OpenAI or Groq audio APIs
+- **Independent STT/TTS backends**: mix local whisper.cpp, Moonshine, Speaches, Kokoro, Piper, or Pocket TTS with hosted OpenAI or Groq transcription
 
 ## Current architecture
 
@@ -63,11 +63,7 @@ Changes are loaded when the process starts: use `/converse off` followed by `/co
 
 ### Independent audio providers
 
-> **OpenAI speech shutdown (January 6, 2027):** OpenAI is [retiring `gpt-4o-mini-tts`, its snapshots, `tts-1`, and `tts-1-hd`](https://developers.openai.com/api/docs/deprecations). This affects `tts.provider = "openai"` with the default model or an override to one of those models. Local speech providers are unaffected.
->
-> To migrate, set `tts.provider = "kokoro"` and use a [Kokoro-compatible server](#kokoro-speech). Leave `stt` unchanged for this migration. Reload with `/converse off` and then `/converse on` in Claude Code, or `/reload` in Pi. OpenAI's recommended hosted replacement, `gpt-realtime-2.1-mini`, uses the Realtime API and is not a drop-in model override for Converse's Speech API backend.
-
-STT and TTS are selected separately. OpenAI uses `gpt-4o-transcribe` for STT and `gpt-4o-mini-tts` with the `alloy` voice for TTS by default. For hosted transcription with local Kokoro speech, configure:
+STT and TTS are selected separately. OpenAI uses `gpt-4o-transcribe` for transcription by default. For hosted transcription with local Kokoro speech, configure:
 
 ```hocon
 stt {
@@ -77,7 +73,7 @@ stt {
 tts { provider = "kokoro" }
 ```
 
-Reverse the two providers and set `tts.apiKey` for local transcription with OpenAI speech. Setting both providers to local implementations keeps all audio processing on this computer; setting both to `openai` keeps it off this computer. Each hosted key is attached only to its own request. OpenAI providers reject endpoints other than HTTPS URLs on `api.openai.com`, and Groq transcription accepts only its official endpoint.
+Hosted transcription keys are attached only to transcription requests. OpenAI and Groq transcription accept only their respective official endpoints.
 
 #### Groq transcription
 

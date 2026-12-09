@@ -144,9 +144,7 @@ export class ConverseService extends EventEmitter<ServiceEvents> {
 
     try {
       const chunks = splitSpeechChunks(source);
-      if (this.config.ttsProvider === "openai") {
-        return await this.speakHostedChunks(chunks, generation, abortController.signal);
-      }
+      if (chunks.length === 0) return false;
       if (this.config.ttsProvider === "pocket-tts") {
         return await this.speakPocketChunks(chunks, generation, abortController.signal);
       }
@@ -177,30 +175,6 @@ export class ConverseService extends EventEmitter<ServiceEvents> {
     this.speechAbortController = undefined;
     if (this.activeTts && !this.activeTts.killed) this.activeTts.kill("SIGTERM");
     this.activeTts = undefined;
-  }
-
-  private async speakHostedChunks(chunks: SpeechChunk[], generation: number, signal: AbortSignal): Promise<boolean> {
-    if (chunks.length === 0) return false;
-    let wavPromise = this.synthesize(chunks[0]!.text, signal);
-    void wavPromise.catch(() => undefined);
-
-    for (let index = 0; index < chunks.length; index += 1) {
-      const chunk = chunks[index]!;
-      const wav = await wavPromise;
-      if (generation !== this.speakGeneration) return false;
-
-      const next = chunks[index + 1];
-      if (next) {
-        wavPromise = this.synthesize(next.text, signal);
-        void wavPromise.catch(() => undefined);
-      }
-
-      await this.playWav(wav, generation);
-      if (generation !== this.speakGeneration) return false;
-      if (chunk.pauseSeconds > 0) await sleep(chunk.pauseSeconds * 1000, undefined, { signal });
-    }
-
-    return true;
   }
 
   private async speakPocketChunks(chunks: SpeechChunk[], generation: number, signal: AbortSignal): Promise<boolean> {
@@ -344,7 +318,7 @@ export class ConverseService extends EventEmitter<ServiceEvents> {
         input: text,
         voice: this.config.kokoroVoice,
         response_format: "wav",
-        ...(this.config.ttsProvider === "openai" || this.config.ttsProvider === "piper" || this.config.ttsProvider === "speaches-kokoro"
+        ...(this.config.ttsProvider === "piper" || this.config.ttsProvider === "speaches-kokoro"
           ? { speed: this.config.ttsSpeed }
           : {}),
       }),

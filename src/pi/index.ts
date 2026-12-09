@@ -170,17 +170,15 @@ export default function conversePiExtension(pi: ExtensionAPI) {
       try {
         await startService(ctx);
         const sttBackend = sttBackendLabel(config.sttProvider);
-        const ttsBackend = config.ttsProvider === "openai"
-          ? "OpenAI"
-          : config.ttsProvider === "speaches-kokoro"
-            ? "Speaches Kokoro ONNX"
-            : config.ttsProvider === "piper"
-              ? "Speaches Piper"
-              : config.ttsProvider === "pocket-tts"
-                ? "Pocket TTS"
-                : config.ttsProvider === "kokoro"
-                  ? "Kokoro"
-                  : "local Kokoro";
+        const ttsBackend = config.ttsProvider === "speaches-kokoro"
+          ? "Speaches Kokoro ONNX"
+          : config.ttsProvider === "piper"
+            ? "Speaches Piper"
+            : config.ttsProvider === "pocket-tts"
+              ? "Pocket TTS"
+              : config.ttsProvider === "kokoro"
+                ? "Kokoro"
+                : "local Kokoro";
         ctx.ui.notify(`voice mode on (STT: ${sttBackend}; TTS: ${ttsBackend})`, "info");
       } catch (error) {
         await stopService();
