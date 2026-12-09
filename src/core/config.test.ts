@@ -53,46 +53,26 @@ describe("loadConfig", () => {
     expect(() => loadConfig(path)).toThrow(/between 0.25 and 4/);
   });
 
-  it("accepts a complete OpenAI configuration on both sides", () => {
-    const path = writeConf(`
-      stt {
-        provider = "openai"
-        openai {
-          apiKey = "stt-key"
-        }
-      }
-      tts {
-        provider = "openai"
-        openai {
-          apiKey = "tts-key"
-          speed = 1.5
-        }
-      }
-    `);
-    expect(loadConfig(path)).toMatchObject({
-      sttProvider: "openai",
-      ttsProvider: "openai",
-      sttApiKey: "stt-key",
-      ttsApiKey: "tts-key",
-      whisperUrl: "https://api.openai.com/v1/audio/transcriptions",
-      whisperModel: "gpt-4o-transcribe",
-      kokoroUrl: "https://api.openai.com/v1/audio/speech",
-      kokoroModel: "gpt-4o-mini-tts",
-      kokoroVoice: "alloy",
-      ttsSpeed: 1.5,
-    });
-  });
-
   it("requires a key when OpenAI or Groq is selected", () => {
     const openaiStt = writeConf(`stt {\n  provider = "openai"\n}`);
     expect(() => loadConfig(openaiStt)).toThrow(/sttApiKey.*openai/);
-    const openaiTts = writeConf(`tts {\n  provider = "openai"\n}`);
-    expect(() => loadConfig(openaiTts)).toThrow(/ttsApiKey.*openai/);
     const groqStt = writeConf(`stt {\n  provider = "groq"\n}`);
     expect(() => loadConfig(groqStt)).toThrow(/sttApiKey.*groq/);
   });
 
-  it("selects OpenAI independently for STT and TTS", () => {
+  it("rejects an active legacy OpenAI TTS selection with migration guidance", () => {
+    const path = writeConf(`
+      tts {
+        provider = "openai"
+        openai {
+          apiKey = "old-key"
+        }
+      }
+    `);
+    expect(() => loadConfig(path)).toThrow(/OpenAI speech is no longer supported.*tts\.provider.*kokoro/);
+  });
+
+  it("still supports OpenAI transcription with local speech", () => {
     const sttOnly = writeConf(`
       stt {
         provider = "openai"
@@ -113,30 +93,9 @@ describe("loadConfig", () => {
       kokoroUrl: "http://localhost:8880/v1/audio/speech",
       kokoroModel: "kokoro",
     });
-
-    const ttsOnly = writeConf(`
-      stt {
-        provider = "local"
-      }
-      tts {
-        provider = "openai"
-        openai {
-          apiKey = "tts-key"
-        }
-      }
-    `);
-    expect(loadConfig(ttsOnly)).toMatchObject({
-      sttProvider: "local",
-      ttsProvider: "openai",
-      sttApiKey: undefined,
-      ttsApiKey: "tts-key",
-      whisperUrl: "http://localhost:2022/v1/audio/transcriptions",
-      kokoroUrl: "https://api.openai.com/v1/audio/speech",
-      kokoroModel: "gpt-4o-mini-tts",
-    });
   });
 
-  it("validates only the OpenAI side's endpoint", () => {
+  it("validates the OpenAI transcription endpoint", () => {
     const stt = writeConf(`
       stt {
         provider = "openai"
@@ -150,20 +109,6 @@ describe("loadConfig", () => {
       }
     `);
     expect(() => loadConfig(stt)).toThrow(/whisperUrl.*api\.openai\.com/);
-
-    const tts = writeConf(`
-      stt {
-        provider = "local"
-      }
-      tts {
-        provider = "openai"
-        openai {
-          apiKey = "tts-key"
-          url = "http://localhost:8880/v1/audio/speech"
-        }
-      }
-    `);
-    expect(() => loadConfig(tts)).toThrow(/kokoroUrl.*api\.openai\.com/);
   });
 
   it("selects Kokoro with local defaults and never sends a key", () => {
@@ -588,13 +533,13 @@ describe("loadConfig", () => {
 
     const mistyped = writeConf(`
       tts {
-        provider = "openai"
-        openai {
+        provider = "speaches-kokoro"
+        speaches-kokoro {
           speed = "fast"
         }
       }
     `);
-    expect(() => loadConfig(mistyped)).toThrow(/tts\.openai\.speed.*number/);
+    expect(() => loadConfig(mistyped)).toThrow(/tts\.speaches-kokoro\.speed.*number/);
   });
 
   it("loads grouped HOCON settings and maps every section", () => {

@@ -17,21 +17,23 @@ type LifecycleInternals = ServiceInternals & {
   recorderStopGraceMs: number;
 };
 
-const openAiConfig = () => ({
+const openAiSttConfig = () => ({
   ...loadConfig(),
   sttProvider: "openai" as const,
-  ttsProvider: "openai" as const,
+  ttsProvider: "speaches-kokoro" as const,
   sttApiKey: "stt-key",
   ttsApiKey: "tts-key",
+  whisperUrl: "https://api.openai.com/v1/audio/transcriptions",
+  kokoroUrl: "http://localhost:8000/v1/audio/speech",
 });
 
 const serviceWithKey = (): ServiceInternals => {
-  const service = new ConverseService(openAiConfig(), "test-owner");
+  const service = new ConverseService(openAiSttConfig(), "test-owner");
   return service as unknown as ServiceInternals;
 };
 
 const whisperCppConfig = () => ({
-  ...openAiConfig(),
+  ...openAiSttConfig(),
   sttProvider: "whisper.cpp" as const,
   ttsProvider: "local" as const,
   sttApiKey: undefined,
@@ -438,26 +440,10 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   it("does not synthesize text removed entirely by speech cleanup", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    const service = new ConverseService(openAiConfig(), "test-owner");
+    const service = new ConverseService(kokoroConfig(), "test-owner");
 
     await expect(service.speak("---", "test-owner")).resolves.toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("aborts an in-flight hosted synthesis when speaking stops", async () => {
-    let requestSignal: AbortSignal | undefined;
-    const fetchMock = vi.fn().mockImplementation((_url: string, init: RequestInit) => {
-      requestSignal = init.signal as AbortSignal;
-      return new Promise<Response>(() => undefined);
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const service = new ConverseService(openAiConfig(), "test-owner");
-
-    void service.speak("Still synthesizing.", "test-owner");
-    await vi.waitFor(() => expect(requestSignal).toBeDefined());
-    service.stopSpeaking();
-
-    expect(requestSignal?.aborted).toBe(true);
   });
 
   it("aborts in-flight Kokoro synthesis when speaking stops", async () => {
@@ -578,21 +564,6 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const spoken = fetchMock.mock.calls.map((call) => JSON.parse((call[1] as RequestInit).body as string).input);
     expect(spoken).toEqual(["First sentence.", "Second sentence."]);
-  });
-
-  it("prefetches the next hosted sentence before playing the current one", async () => {
-    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(Buffer.from("wav"), { status: 200 })));
-    vi.stubGlobal("fetch", fetchMock);
-    const service = new ConverseService(openAiConfig(), "test-owner");
-    let requestsAtFirstPlayback = 0;
-    (service as unknown as { playWav: () => Promise<void> }).playWav = async () => {
-      if (requestsAtFirstPlayback === 0) requestsAtFirstPlayback = fetchMock.mock.calls.length;
-    };
-
-    await service.speak("First sentence. Second sentence.", "test-owner");
-
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(requestsAtFirstPlayback).toBe(2);
   });
 });
 

@@ -53,7 +53,7 @@ export interface ConverseConfig {
 }
 
 export type SttProvider = "local" | "moonshine" | "openai" | "groq" | "speaches" | "whisper.cpp";
-export type TtsProvider = "local" | "openai" | "kokoro" | "piper" | "pocket-tts" | "speaches-kokoro";
+export type TtsProvider = "local" | "kokoro" | "piper" | "pocket-tts" | "speaches-kokoro";
 export type MoonshineLanguage = "ar" | "en" | "es" | "ja" | "ko" | "uk" | "vi" | "zh";
 export type MoonshineModel = "tiny" | "base" | "tiny-streaming" | "base-streaming" | "small-streaming" | "medium-streaming";
 type FileConfig = Partial<ConverseConfig>;
@@ -140,7 +140,7 @@ const ttsFieldSchema: ProviderFieldSchema = {
 // Providers that accept an `stt.<provider>` / `tts.<provider>` override block.
 // Moonshine is excluded: its settings live in the dedicated top-level `moonshine { }` section.
 const sttBlockProviders: readonly SttProvider[] = ["local", "openai", "groq", "speaches", "whisper.cpp"];
-const ttsBlockProviders: readonly TtsProvider[] = ["local", "openai", "kokoro", "piper", "pocket-tts", "speaches-kokoro"];
+const ttsBlockProviders: readonly TtsProvider[] = ["local", "kokoro", "piper", "pocket-tts", "speaches-kokoro"];
 
 // Sections other than stt/tts, which are handled by resolveProviderSection.
 const topSchema: HoconSchema = {
@@ -235,11 +235,14 @@ const valueMatchesKind = (item: unknown, kind: ValueKind): boolean => kind === "
       : kind === "moonshine-model"
         ? item === "tiny" || item === "base" || item === "tiny-streaming" || item === "base-streaming" || item === "small-streaming" || item === "medium-streaming"
         : kind === "tts-provider"
-          ? item === "local" || item === "openai" || item === "kokoro" || item === "piper" || item === "pocket-tts" || item === "speaches-kokoro"
+          ? item === "local" || item === "kokoro" || item === "piper" || item === "pocket-tts" || item === "speaches-kokoro"
           : typeof item === kind && (kind !== "number" || Number.isFinite(item));
 
 const validateSetting = (key: FileConfigKey, item: unknown, displayPath: string, path: string): void => {
   const kind = fileConfigKinds[key as keyof ConverseConfig];
+  if (kind === "tts-provider" && item === "openai") {
+    throw new Error(`OpenAI speech is no longer supported in ${path}; set ${displayPath} to a supported provider such as kokoro. OpenAI transcription is unchanged.`);
+  }
   if (!kind || !valueMatchesKind(item, kind)) {
     throw new Error(`Converse config setting ${displayPath} in ${path} must be ${kind ?? "supported"}`);
   }
@@ -289,6 +292,9 @@ const resolveProviderSection = (
       const target = fields[name]!;
       validateSetting(target, item, displayPath, path);
       values[target] = item;
+    } else if (section === "tts" && name === "openai") {
+      // Existing copies of the example include an inactive OpenAI speech block.
+      continue;
     } else if (blockProviders.includes(name)) {
       blocks[name] = resolveProviderBlock(item, fields, displayPath, path);
     } else {
@@ -463,7 +469,7 @@ export const loadConfig = (path?: string): ConverseConfig => {
   const sttApiKey = sttProvider === "openai" || sttProvider === "groq" || sttProvider === "speaches"
     ? stt.sttApiKey
     : undefined;
-  const ttsApiKey = ttsProvider === "openai" || ttsProvider === "speaches-kokoro" || ttsProvider === "piper"
+  const ttsApiKey = ttsProvider === "speaches-kokoro" || ttsProvider === "piper"
     ? tts.ttsApiKey
     : undefined;
   const bytesPerSample = file.bytesPerSample ?? 2;
@@ -482,13 +488,11 @@ export const loadConfig = (path?: string): ConverseConfig => {
       : sttProvider === "speaches"
         ? "http://localhost:8000/v1/audio/transcriptions"
         : "http://localhost:2022/v1/audio/transcriptions");
-  const kokoroUrl = tts.kokoroUrl ?? (ttsProvider === "openai"
-    ? "https://api.openai.com/v1/audio/speech"
-    : ttsProvider === "speaches-kokoro" || ttsProvider === "piper"
-      ? "http://localhost:8000/v1/audio/speech"
-      : ttsProvider === "pocket-tts"
-        ? "http://localhost:8000/tts"
-        : "http://localhost:8880/v1/audio/speech");
+  const kokoroUrl = tts.kokoroUrl ?? (ttsProvider === "speaches-kokoro" || ttsProvider === "piper"
+    ? "http://localhost:8000/v1/audio/speech"
+    : ttsProvider === "pocket-tts"
+      ? "http://localhost:8000/tts"
+      : "http://localhost:8880/v1/audio/speech");
 
   if (bytesPerSample !== 2) throw new Error(`bytesPerSample=${bytesPerSample} is unsupported; only 2-byte S16_LE audio is supported`);
   if (sttProvider === "moonshine" && stt.sttApiKey !== undefined) {
@@ -506,7 +510,6 @@ export const loadConfig = (path?: string): ConverseConfig => {
   if ((sttProvider === "openai" || sttProvider === "groq") && !sttApiKey) {
     throw new Error(`sttApiKey must be set in ${resolvedPath} when sttProvider is ${sttProvider}`);
   }
-  if (ttsProvider === "openai" && !ttsApiKey) throw new Error(`ttsApiKey must be set in ${resolvedPath} when ttsProvider is openai`);
   if (ttsProvider === "pocket-tts" && tts.ttsApiKey !== undefined) {
     throw new Error("ttsApiKey is unsupported when ttsProvider is pocket-tts; the official server has no authentication");
   }
@@ -542,9 +545,6 @@ export const loadConfig = (path?: string): ConverseConfig => {
     if (sttApiKey && !isLoopbackHost(url.hostname)) {
       throw new Error("sttApiKey may be used with Speaches only on a loopback whisperUrl");
     }
-  }
-  if (ttsProvider === "openai" && !isOpenAiUrl(kokoroUrl)) {
-    throw new Error("kokoroUrl must use https://api.openai.com when ttsProvider is openai");
   }
   if (ttsProvider === "speaches-kokoro" || ttsProvider === "piper") {
     const url = speachesAudioUrl(kokoroUrl, "/v1/audio/speech");
@@ -601,22 +601,18 @@ export const loadConfig = (path?: string): ConverseConfig => {
     moonshineLanguage: file.moonshineLanguage ?? "en",
     moonshineModel: file.moonshineModel ?? "small-streaming",
     kokoroUrl,
-    kokoroVoice: tts.kokoroVoice ?? (ttsProvider === "openai"
-      ? "alloy"
+    kokoroVoice: tts.kokoroVoice ?? (ttsProvider === "piper"
+      ? "lessac"
+      : ttsProvider === "pocket-tts"
+        ? "alba"
+        : "af_heart"),
+    kokoroModel: tts.kokoroModel ?? (ttsProvider === "speaches-kokoro"
+      ? "speaches-ai/Kokoro-82M-v1.0-ONNX"
       : ttsProvider === "piper"
-        ? "lessac"
+        ? "speaches-ai/piper-en_US-lessac-medium"
         : ttsProvider === "pocket-tts"
-          ? "alba"
-          : "af_heart"),
-    kokoroModel: tts.kokoroModel ?? (ttsProvider === "openai"
-      ? "gpt-4o-mini-tts"
-      : ttsProvider === "speaches-kokoro"
-        ? "speaches-ai/Kokoro-82M-v1.0-ONNX"
-        : ttsProvider === "piper"
-          ? "speaches-ai/piper-en_US-lessac-medium"
-          : ttsProvider === "pocket-tts"
-            ? "pocket-tts"
-            : "kokoro"),
+          ? "pocket-tts"
+          : "kokoro"),
     ttsSpeed,
     voiceWaitMs,
     recorderCommand: file.recorderCommand ?? "parecord",
